@@ -43,7 +43,7 @@ public final class Verdict extends JavaPlugin implements Listener {
     private static final long COOLDOWN = 90_000L;
     private static final int COOLDOWN_TICKS = 1800;
     private static final double MAX_RANGE = 100.0;
-    private static final double ARROW_DAMAGE = 40.0;
+    private static final double ARROW_DAMAGE = 400.0;
 
     @Override
     public void onEnable() {
@@ -194,7 +194,7 @@ public final class Verdict extends JavaPlugin implements Listener {
             secondArrow.setDamage(ARROW_DAMAGE);
 
             trackRange(secondArrow, origin);
-        }, 1L);
+        }, 11L);
 
         trackRange(firstArrow, origin);
         saveCooldowns();
