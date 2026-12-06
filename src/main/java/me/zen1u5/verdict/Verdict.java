@@ -9,10 +9,12 @@ import org.bukkit.attribute.AttributeModifier;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Arrow;
+import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntityShootBowEvent;
+import org.bukkit.event.entity.EntitySpawnEvent;
 import org.bukkit.event.entity.EntityToggleGlideEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
@@ -44,6 +46,7 @@ public final class Verdict extends JavaPlugin implements Listener {
     private static final int COOLDOWN_TICKS = 1800;
     private static final double MAX_RANGE = 100.0;
     private static final double ARROW_DAMAGE = 400.0;
+    private static final int IMMUNITY_TICKS = 1;
 
     @Override
     public void onEnable() {
@@ -56,6 +59,13 @@ public final class Verdict extends JavaPlugin implements Listener {
 
         if (getCommand("verdict") != null) {
             getCommand("verdict").setExecutor(this);
+        }
+
+        // Apply 1-tick immunity to already-loaded entities.
+        for (var world : getServer().getWorlds()) {
+            for (LivingEntity entity : world.getLivingEntities()) {
+                setOneTickImmunity(entity);
+            }
         }
 
         for (Player player : getServer().getOnlinePlayers()) {
@@ -72,6 +82,19 @@ public final class Verdict extends JavaPlugin implements Listener {
 
         for (Player player : getServer().getOnlinePlayers()) {
             removeSlow(player);
+        }
+    }
+
+    // Set maximum damage immunity to 1 tick.
+    private void setOneTickImmunity(LivingEntity entity) {
+        entity.setMaximumNoDamageTicks(IMMUNITY_TICKS);
+        entity.setNoDamageTicks(0);
+    }
+
+    @EventHandler
+    public void onEntitySpawn(EntitySpawnEvent event) {
+        if (event.getEntity() instanceof LivingEntity entity) {
+            setOneTickImmunity(entity);
         }
     }
 
@@ -194,7 +217,7 @@ public final class Verdict extends JavaPlugin implements Listener {
             secondArrow.setDamage(ARROW_DAMAGE);
 
             trackRange(secondArrow, origin);
-        }, 11L);
+        }, 1L);
 
         trackRange(firstArrow, origin);
         saveCooldowns();
@@ -265,6 +288,7 @@ public final class Verdict extends JavaPlugin implements Listener {
 
     @EventHandler
     public void onJoin(PlayerJoinEvent event) {
+        setOneTickImmunity(event.getPlayer());
         restoreCooldown(event.getPlayer());
         refresh(event.getPlayer());
     }
