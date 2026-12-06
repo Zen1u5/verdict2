@@ -46,7 +46,7 @@ public final class Verdict extends JavaPlugin implements Listener {
     private static final int COOLDOWN_TICKS = 1800;
     private static final double MAX_RANGE = 100.0;
     private static final double ARROW_DAMAGE = 400.0;
-    private static final int IMMUNITY_TICKS = 1;
+    private static final int IMMUNITY_TICKS = 0;
 
     @Override
     public void onEnable() {
