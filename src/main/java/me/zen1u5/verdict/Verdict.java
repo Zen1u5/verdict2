@@ -13,6 +13,8 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntityShootBowEvent;
 import org.bukkit.event.entity.EntityToggleGlideEvent;
+import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.player.PlayerDropItemEvent;
 import org.bukkit.event.player.PlayerItemHeldEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
@@ -37,8 +39,9 @@ public final class Verdict extends JavaPlugin implements Listener {
     private final Map<UUID, Long> cooldowns = new HashMap<>();
 
     private static final long COOLDOWN = 90_000L;
-    private static final int RECOVERY_TICKS = 100;
+    private static final int COOLDOWN_TICKS = 1800;
     private static final double MAX_RANGE = 100.0;
+    private static final double ARROW_DAMAGE = 40.0;
 
     @Override
     public void onEnable() {
@@ -51,11 +54,10 @@ public final class Verdict extends JavaPlugin implements Listener {
 
         if (getCommand("verdict") != null) {
             getCommand("verdict").setExecutor(this);
-        } else {
-            getLogger().severe("Command 'verdict' is missing from plugin.yml!");
         }
 
         for (Player player : getServer().getOnlinePlayers()) {
+            restoreCooldown(player);
             updateRestrictions(player);
         }
 
@@ -85,13 +87,12 @@ public final class Verdict extends JavaPlugin implements Listener {
                 "§c§o\"One shot. One judgment. No second chances.\"",
                 "§7§oCommissioned by Grand. Claimed by the Abyss.",
                 "§8§m━━━━━━━━━━━━━━━━━━━━━━━━",
-                "§c✥  One shot §7(Normal damage)",
-                "§c➶  Range: §4100 §7Blocks",
+                "§c✥  Damage: §740",
                 "§c◷  Cooldown: §790s",
-                "§c⟳  Recovery: §75s",
-                "§c➤  No Elytra While Held",
-                "§c♟  -15% Movement Speed",
-                "§c⊗  Sprinting Disabled",
+                "§c➶  Range: §7100 Blocks",
+                "§c♟  Movement Speed: §7-15%",
+                "§c⊗  Sprinting: §7Disabled",
+                "§c➤  Elytra: §7Disabled",
                 "§8§m━━━━━━━━━━━━━━━━━━━━━━━━"
         ));
 
@@ -115,7 +116,6 @@ public final class Verdict extends JavaPlugin implements Listener {
                 .has(verdictKey, PersistentDataType.BYTE);
     }
 
-    // Checks both hands.
     private boolean holdingVerdict(Player player) {
         return isVerdict(player.getInventory().getItemInMainHand())
                 || isVerdict(player.getInventory().getItemInOffHand());
@@ -135,7 +135,6 @@ public final class Verdict extends JavaPlugin implements Listener {
         }
 
         if (!player.hasPermission("verdict.admin")) {
-            player.sendMessage("§cYou don't have permission.");
             return true;
         }
 
@@ -148,11 +147,10 @@ public final class Verdict extends JavaPlugin implements Listener {
                 )
         );
 
-        player.sendMessage("§4§lVERDICT §7has been delivered.");
         return true;
     }
 
-    // Handles firing and cooldown.
+    // Handles firing, damage and the 90-second cooldown.
     @EventHandler
     public void onShoot(EntityShootBowEvent event) {
         if (!(event.getEntity() instanceof Player player)
@@ -165,15 +163,6 @@ public final class Verdict extends JavaPlugin implements Listener {
 
         if (cooldowns.getOrDefault(id, 0L) > now) {
             event.setCancelled(true);
-
-            long remaining =
-                    cooldowns.get(id) - now;
-
-            player.sendMessage(
-                    "§cVerdict recharging: §f"
-                            + ((remaining + 999) / 1000)
-                            + "s"
-            );
             return;
         }
 
@@ -182,14 +171,18 @@ public final class Verdict extends JavaPlugin implements Listener {
             return;
         }
 
-        // Preserve normal Minecraft arrow damage.
+        // Start the 90-second cooldown.
         cooldowns.put(id, now + COOLDOWN);
+
+        // Pearl-style cooldown animation.
+        player.setCooldown(Material.CROSSBOW, COOLDOWN_TICKS);
+
+        // Increased damage, without bypassing protections.
+        arrow.setDamage(ARROW_DAMAGE);
+
         saveCooldowns();
 
-        // Five-second crossbow recovery indicator.
-        player.setCooldown(Material.CROSSBOW, RECOVERY_TICKS);
-
-        // Measure range from the arrow's firing position.
+        // Measure range from the firing position.
         var origin = arrow.getLocation().clone();
 
         getServer().getScheduler().runTaskTimer(this, task -> {
@@ -206,7 +199,19 @@ public final class Verdict extends JavaPlugin implements Listener {
         }, 1L, 1L);
     }
 
-    // Applies movement restrictions.
+    // Restore cooldown animation after reconnecting.
+    private void restoreCooldown(Player player) {
+        long remaining =
+                cooldowns.getOrDefault(player.getUniqueId(), 0L)
+                        - System.currentTimeMillis();
+
+        if (remaining > 0) {
+            int ticks = (int) Math.ceil(remaining / 50.0);
+            player.setCooldown(Material.CROSSBOW, ticks);
+        }
+    }
+
+    // Movement restrictions.
     private void updateRestrictions(Player player) {
         var attribute =
                 player.getAttribute(Attribute.MOVEMENT_SPEED);
@@ -235,50 +240,58 @@ public final class Verdict extends JavaPlugin implements Listener {
         }
     }
 
-    // Player joins.
-    @EventHandler
-    public void onJoin(PlayerJoinEvent event) {
+    // Refresh restrictions after inventory changes.
+    private void refresh(Player player) {
         getServer().getScheduler().runTask(
                 this,
-                () -> updateRestrictions(event.getPlayer())
+                () -> updateRestrictions(player)
         );
     }
 
-    // Player leaves.
+    @EventHandler
+    public void onJoin(PlayerJoinEvent event) {
+        Player player = event.getPlayer();
+
+        restoreCooldown(player);
+        refresh(player);
+    }
+
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
         removeSlow(event.getPlayer());
         saveCooldowns();
     }
 
-    // Hotbar changes.
     @EventHandler
     public void onSlotChange(PlayerItemHeldEvent event) {
-        getServer().getScheduler().runTask(
-                this,
-                () -> updateRestrictions(event.getPlayer())
-        );
+        refresh(event.getPlayer());
     }
 
-    // Offhand swaps.
     @EventHandler
     public void onSwap(PlayerSwapHandItemsEvent event) {
-        getServer().getScheduler().runTask(
-                this,
-                () -> updateRestrictions(event.getPlayer())
-        );
+        refresh(event.getPlayer());
     }
 
-    // Dropping an item.
     @EventHandler
     public void onDrop(PlayerDropItemEvent event) {
-        getServer().getScheduler().runTask(
-                this,
-                () -> updateRestrictions(event.getPlayer())
-        );
+        refresh(event.getPlayer());
     }
 
-    // Sprinting disabled while holding Verdict.
+    @EventHandler
+    public void onInventoryClick(InventoryClickEvent event) {
+        if (event.getWhoClicked() instanceof Player player) {
+            refresh(player);
+        }
+    }
+
+    @EventHandler
+    public void onInventoryDrag(InventoryDragEvent event) {
+        if (event.getWhoClicked() instanceof Player player) {
+            refresh(player);
+        }
+    }
+
+    // Disable sprinting while holding Verdict.
     @EventHandler
     public void onSprint(PlayerToggleSprintEvent event) {
         if (event.isSprinting()
@@ -287,7 +300,7 @@ public final class Verdict extends JavaPlugin implements Listener {
         }
     }
 
-    // Elytra disabled while holding Verdict.
+    // Disable Elytra activation while holding Verdict.
     @EventHandler
     public void onGlide(EntityToggleGlideEvent event) {
         if (event.getEntity() instanceof Player player
@@ -306,9 +319,7 @@ public final class Verdict extends JavaPlugin implements Listener {
                         getConfig().getLong(key)
                 );
             } catch (IllegalArgumentException ignored) {
-                getLogger().warning(
-                        "Invalid cooldown UUID: " + key
-                );
+                getLogger().warning("Invalid cooldown UUID: " + key);
             }
         }
     }
