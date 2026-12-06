@@ -1,6 +1,7 @@
 
 package me.zen1u5.verdict;
 
+import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.attribute.Attribute;
@@ -25,6 +26,7 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.CrossbowMeta;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.util.Vector;
 
 import java.util.HashMap;
 import java.util.List;
@@ -73,7 +75,6 @@ public final class Verdict extends JavaPlugin implements Listener {
         }
     }
 
-    // Creates the Verdict crossbow.
     private ItemStack createVerdict() {
         ItemStack item = new ItemStack(Material.CROSSBOW);
         CrossbowMeta meta = (CrossbowMeta) item.getItemMeta();
@@ -106,7 +107,6 @@ public final class Verdict extends JavaPlugin implements Listener {
         return item;
     }
 
-    // Checks whether an item is Verdict.
     private boolean isVerdict(ItemStack item) {
         return item != null
                 && item.getType() == Material.CROSSBOW
@@ -121,7 +121,6 @@ public final class Verdict extends JavaPlugin implements Listener {
                 || isVerdict(player.getInventory().getItemInOffHand());
     }
 
-    // /verdict command.
     @Override
     public boolean onCommand(
             CommandSender sender,
@@ -150,7 +149,6 @@ public final class Verdict extends JavaPlugin implements Listener {
         return true;
     }
 
-    // Handles firing, damage and the 90-second cooldown.
     @EventHandler
     public void onShoot(EntityShootBowEvent event) {
         if (!(event.getEntity() instanceof Player player)
@@ -166,25 +164,43 @@ public final class Verdict extends JavaPlugin implements Listener {
             return;
         }
 
-        if (!(event.getProjectile() instanceof Arrow arrow)) {
+        if (!(event.getProjectile() instanceof Arrow firstArrow)) {
             event.setCancelled(true);
             return;
         }
 
-        // Start the 90-second cooldown.
         cooldowns.put(id, now + COOLDOWN);
-
-        // Pearl-style cooldown animation.
         player.setCooldown(Material.CROSSBOW, COOLDOWN_TICKS);
 
-        // Increased damage, without bypassing protections.
-        arrow.setDamage(ARROW_DAMAGE);
+        firstArrow.setDamage(ARROW_DAMAGE);
 
+        Vector direction = firstArrow.getVelocity().clone();
+        float speed = (float) direction.length();
+        Vector normalizedDirection = direction.normalize();
+        Location origin = firstArrow.getLocation().clone();
+
+        // Fire the second arrow one tick later.
+        getServer().getScheduler().runTaskLater(this, () -> {
+            if (!player.isOnline()) return;
+
+            Arrow secondArrow = player.getWorld().spawnArrow(
+                    origin,
+                    normalizedDirection,
+                    speed,
+                    0.0F
+            );
+
+            secondArrow.setShooter(player);
+            secondArrow.setDamage(ARROW_DAMAGE);
+
+            trackRange(secondArrow, origin);
+        }, 1L);
+
+        trackRange(firstArrow, origin);
         saveCooldowns();
+    }
 
-        // Measure range from the firing position.
-        var origin = arrow.getLocation().clone();
-
+    private void trackRange(Arrow arrow, Location origin) {
         getServer().getScheduler().runTaskTimer(this, task -> {
             if (!arrow.isValid() || arrow.isDead()) {
                 task.cancel();
@@ -199,19 +215,19 @@ public final class Verdict extends JavaPlugin implements Listener {
         }, 1L, 1L);
     }
 
-    // Restore cooldown animation after reconnecting.
     private void restoreCooldown(Player player) {
         long remaining =
                 cooldowns.getOrDefault(player.getUniqueId(), 0L)
                         - System.currentTimeMillis();
 
         if (remaining > 0) {
-            int ticks = (int) Math.ceil(remaining / 50.0);
-            player.setCooldown(Material.CROSSBOW, ticks);
+            player.setCooldown(
+                    Material.CROSSBOW,
+                    (int) Math.ceil(remaining / 50.0)
+            );
         }
     }
 
-    // Movement restrictions.
     private void updateRestrictions(Player player) {
         var attribute =
                 player.getAttribute(Attribute.MOVEMENT_SPEED);
@@ -240,7 +256,6 @@ public final class Verdict extends JavaPlugin implements Listener {
         }
     }
 
-    // Refresh restrictions after inventory changes.
     private void refresh(Player player) {
         getServer().getScheduler().runTask(
                 this,
@@ -250,10 +265,8 @@ public final class Verdict extends JavaPlugin implements Listener {
 
     @EventHandler
     public void onJoin(PlayerJoinEvent event) {
-        Player player = event.getPlayer();
-
-        restoreCooldown(player);
-        refresh(player);
+        restoreCooldown(event.getPlayer());
+        refresh(event.getPlayer());
     }
 
     @EventHandler
@@ -291,7 +304,6 @@ public final class Verdict extends JavaPlugin implements Listener {
         }
     }
 
-    // Disable sprinting while holding Verdict.
     @EventHandler
     public void onSprint(PlayerToggleSprintEvent event) {
         if (event.isSprinting()
@@ -300,7 +312,6 @@ public final class Verdict extends JavaPlugin implements Listener {
         }
     }
 
-    // Disable Elytra activation while holding Verdict.
     @EventHandler
     public void onGlide(EntityToggleGlideEvent event) {
         if (event.getEntity() instanceof Player player
@@ -310,7 +321,6 @@ public final class Verdict extends JavaPlugin implements Listener {
         }
     }
 
-    // Load cooldowns from config.yml.
     private void loadCooldowns() {
         for (String key : getConfig().getKeys(false)) {
             try {
@@ -324,7 +334,6 @@ public final class Verdict extends JavaPlugin implements Listener {
         }
     }
 
-    // Save cooldowns across restarts.
     private void saveCooldowns() {
         for (Map.Entry<UUID, Long> entry : cooldowns.entrySet()) {
             getConfig().set(
