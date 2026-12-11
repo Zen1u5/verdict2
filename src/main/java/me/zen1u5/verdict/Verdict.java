@@ -227,9 +227,9 @@ public final class Verdict extends JavaPlugin implements Listener {
             return;
         }
 
-        target.setNoDamageTicks(0);
+        target.setNoDamageTicks(10);
         getServer().getScheduler().runTaskLater(this, () -> {
-            if (target.isValid()) target.setNoDamageTicks(0);
+            if (target.isValid()) target.setNoDamageTicks(10);
         }, 1L);
     }
 
